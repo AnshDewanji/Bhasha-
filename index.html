@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bhasha Translator</title>
+
+  <!-- Google Fonts: makes Telugu, Hindi, Malayalam and the other scripts look right -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans&family=Noto+Sans+Devanagari&family=Noto+Sans+Bengali&family=Noto+Sans+Tamil&family=Noto+Sans+Telugu&family=Noto+Sans+Gujarati&family=Noto+Sans+Kannada&family=Noto+Sans+Malayalam&display=swap" rel="stylesheet">
+
+  <!-- Tesseract.js: a free library that reads the text inside a photo -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+
+  <style>
+    /* ==========================================================
+       CSS = how the page LOOKS
+       ========================================================== */
+
+    /* 1. Colours: written once here, used everywhere below */
+    :root {
+      --navy: #1f2a44;
+      --teal: #0f766e;
+      --gold: #f2b01e;
+      --yellow: #ffe08a;
+    }
+
+    /* 2. The whole page */
+    body {
+      margin: 0;                          /* no white gap around the page */
+      padding: 0 16px 40px 16px;          /* space on the left, right and bottom */
+      background-color: var(--navy);
+      color: white;
+      font-family: "Noto Sans", "Noto Sans Telugu", "Noto Sans Malayalam", "Noto Sans Devanagari",
+                   "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Gujarati", "Noto Sans Kannada", Arial, sans-serif;
+    }
+    .page {
+      max-width: 750px;                   /* not too wide on big screens */
+      margin: 0 auto;                     /* centre the page */
+    }
+
+    /* 3. The heading bar: name on the left, voice ball on the right */
+    .header {
+      display: flex;                      /* put the two children in one row */
+      justify-content: space-between;     /* first one left, second one right */
+      align-items: center;                /* line them up in the middle */
+      padding: 16px 0;
+    }
+    h1 { margin: 0; font-size: 30px; }
+    .subtitle { margin: 0; font-size: 14px; color: #b9c3dd; }
+
+    /* 4. The voice ball: a button turned into a circle */
+    .ball {
+      width: 56px;
+      height: 56px;
+      border: none;
+      border-radius: 50%;                 /* 50% makes a circle */
+      cursor: pointer;
+      background: radial-gradient(circle at 30% 30%, white, #7dd3fc, #6366f1, #4c1d95);
+      box-shadow: 0 0 18px #7dd3fc;       /* the blue glow */
+    }
+    .ball.listening {                     /* JavaScript adds "listening" while the mic is on */
+      background: radial-gradient(circle at 30% 30%, white, #fda4af, #f43f5e, #9f1239);
+      box-shadow: 0 0 24px #f43f5e;
+      animation: pulse 1s infinite;       /* grows and shrinks */
+    }
+    @keyframes pulse {
+      50% { transform: scale(1.15); }
+    }
+
+    /* 5. The two cards */
+    .card {
+      padding: 18px;
+      border-radius: 24px;                /* round corners */
+    }
+    .top    { background-color: #26345a; }
+    .bottom { background-color: var(--teal); }
+    .label  { margin: 0 0 10px 0; font-size: 13px; text-transform: uppercase; color: #cbd5ee; }
+
+    /* 6. The row that holds the dropdown and the buttons */
+    .tools {
+      display: flex;
+      flex-wrap: wrap;                    /* go to a new line if there is no room */
+      align-items: center;
+      gap: 10px;                          /* space between the items */
+      margin-bottom: 14px;
+    }
+    select {
+      font-size: 16px;
+      padding: 10px 14px;
+      border: none;
+      border-radius: 20px;
+      background-color: white;
+      color: var(--navy);
+    }
+
+    /* 7. The round gold buttons */
+    .gold {
+      width: 44px;
+      height: 44px;
+      border: none;
+      border-radius: 50%;
+      background-color: var(--gold);
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .gold:hover { background-color: orange; }       /* colour change when the mouse is on it */
+
+    /* The swap button sits between the two cards */
+    .swap-row { text-align: center; margin: -22px 0; position: relative; }
+    .swap-row .gold { width: 50px; height: 50px; border: 4px solid var(--navy); }
+
+    /* 8. The typing box */
+    textarea {
+      width: 100%;
+      height: 150px;
+      box-sizing: border-box;             /* keeps the padding inside the 100% width */
+      padding: 14px;
+      border: 2px solid transparent;
+      border-radius: 16px;
+      background-color: #3a4a74;
+      color: white;
+      font-size: 22px;
+      font-family: inherit;
+      resize: none;                       /* no drag corner */
+    }
+    textarea:focus { outline: none; border-color: var(--gold); }   /* gold border when you click inside */
+
+    /* 9. The result box */
+    .result {
+      padding: 16px;
+      border-radius: 16px;
+      background-color: #2a8f87;
+      min-height: 130px;
+    }
+    .big { margin: 0; font-size: 28px; font-weight: bold; }
+    #outText:empty::before {              /* shows this grey text while nothing is translated */
+      content: "Translation appears here";
+      font-weight: normal;
+      color: #bfe3df;
+    }
+
+    /* The "→ pronunciation" bubble beside the translation */
+    .say {
+      display: inline-block;
+      padding: 2px 12px;
+      border-radius: 20px;
+      background-color: rgba(0, 0, 0, 0.25);
+      color: var(--yellow);
+      font-size: 18px;
+      font-weight: normal;
+    }
+    .say:empty, #meaning:empty, #message:empty { display: none; }   /* hide anything that has no text */
+    #meaning { margin: 12px 0 0 0; font-style: italic; }
+    #inSound { margin: 12px 0 0 0; }
+    #message { margin-top: 16px; color: var(--yellow); }
+
+    /* 10. Phones: slightly smaller text */
+    @media (max-width: 480px) {
+      .big { font-size: 22px; }
+      .subtitle { display: none; }
+    }
+  </style>
+</head>
+
+
+<body>
+<div class="page">
+
+  <!-- ==========================================================
+       HTML = what is ON the page
+       ========================================================== -->
+
+  <!-- Heading bar: the name, and the voice ball at the right end -->
+  <div class="header">
+    <div>
+      <h1>Bhasha</h1>
+      <p class="subtitle">Translate and say it in English letters</p>
+    </div>
+    <button class="ball" id="ball" title="Tap to speak. Tap again to stop."></button>
+  </div>
+
+  <!-- Top card: the language you speak -->
+  <div class="card top">
+    <p class="label">I speak</p>
+    <div class="tools">
+      <select id="fromSelect"></select>
+      <button class="gold" id="speakFrom" title="Listen">🔊</button>
+      <button class="gold" id="goButton" title="Translate">➜</button>
+      <button class="gold" id="photoButton" title="Translate a photo">📷</button>
+      <input type="file" id="photoInput" accept="image/*" hidden>
+    </div>
+    <textarea id="inputBox" placeholder="Type here, tap the blue ball to speak, or add a photo..."></textarea>
+    <p class="say" id="inSound"></p>
+  </div>
+
+  <!-- Swap button between the cards -->
+  <div class="swap-row">
+    <button class="gold" id="swapButton" title="Swap languages">⇅</button>
+  </div>
+
+  <!-- Bottom card: the language you want -->
+  <div class="card bottom">
+    <p class="label">Translation</p>
+    <div class="tools">
+      <select id="toSelect"></select>
+      <button class="gold" id="speakTo" title="Listen">🔊</button>
+      <button class="gold" id="copyButton" title="Copy">📋</button>
+    </div>
+    <div class="result">
+      <p class="big"><span id="outText"></span> <span class="say" id="outSound"></span></p>
+      <p id="meaning"></p>
+    </div>
+  </div>
+
+  <!-- A line for messages and errors -->
+  <p id="message"></p>
+
+</div>
+
+
+<script>
+  /* ==========================================================
+     JavaScript = what HAPPENS when you press things
+     (Only the work HTML and CSS cannot do)
+     ========================================================== */
+
+  /* STEP 1: The list of languages.
+     Each one has: Google's code, the name to show, and the code the photo reader uses. */
+  var languages = [
+    ["en", "English",           "eng"],
+    ["hi", "हिन्दी (Hindi)",      "hin"],
+    ["bn", "বাংলা (Bengali)",     "ben"],
+    ["ta", "தமிழ் (Tamil)",      "tam"],
+    ["te", "తెలుగు (Telugu)",    "tel"],
+    ["mr", "मराठी (Marathi)",     "mar"],
+    ["gu", "ગુજરાતી (Gujarati)",  "guj"],
+    ["kn", "ಕನ್ನಡ (Kannada)",     "kan"],
+    ["ml", "മലയാളം (Malayalam)", "mal"]
+  ];
+
+  /* STEP 2: Find the parts of the page. We use their id names from the HTML. */
+  var fromSelect = document.getElementById("fromSelect");
+  var toSelect   = document.getElementById("toSelect");
+  var inputBox   = document.getElementById("inputBox");
+  var inSound    = document.getElementById("inSound");     // pronunciation of what you typed
+  var outText    = document.getElementById("outText");     // the translation
+  var outSound   = document.getElementById("outSound");    // pronunciation of the translation
+  var meaning    = document.getElementById("meaning");     // the English meaning
+  var message    = document.getElementById("message");     // messages and errors
+  var ball       = document.getElementById("ball");
+  var photoInput = document.getElementById("photoInput");
+  var listener   = null;                                   // the microphone (empty when not listening)
+
+  /* STEP 3: Fill both dropdowns. A loop repeats the same job for every language. */
+  for (var i = 0; i < languages.length; i++) {
+    fromSelect.add(new Option(languages[i][1], languages[i][0]));   // Option(text to show, value to keep)
+    toSelect.add(new Option(languages[i][1], languages[i][0]));
+  }
+  fromSelect.value = "te";    // starts as Telugu
+  toSelect.value = "hi";      // and Hindi
+
+
+  /* STEP 4: Ask Google Translate.
+     We send the text and the two language codes. Google sends back:
+     the translation, how to say it, and how to say what you typed. */
+  async function askGoogle(text, from, to) {
+    var url = "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&dt=rm" +
+              "&sl=" + from + "&tl=" + to + "&q=" + encodeURIComponent(text);
+
+    var response = await fetch(url);                       // "await" = wait here until Google answers
+    if (!response.ok) { throw new Error("Google said " + response.status); }
+    var data = await response.json();
+
+    var translation = "";
+    var sound = "";
+    var typedSound = "";
+    for (var i = 0; i < data[0].length; i++) {
+      var part = data[0][i];
+      if (part[0] !== null) {
+        translation = translation + part[0];               // a piece of the translation
+      } else {
+        sound = part[2] || "";                             // how to say the translation
+        typedSound = part[3] || "";                        // how to say what you typed
+      }
+    }
+    return { translation: translation, sound: sound, typedSound: typedSound };
+  }
+
+
+  /* STEP 5: Make Google's sound text easy to read.
+     Google writes marks like ā ī ṁ. We swap them for plain English letters. */
+  function cleanSound(text, language) {
+    text = text.toLowerCase().normalize("NFC");
+
+    // Hindi, Marathi and Gujarati do not say the short "a" at the end of a word.
+    // Example: "aapa" becomes "aap".
+    if (language === "hi" || language === "mr" || language === "gu") {
+      text = text.replace(/([bcdfghjklmnpqrstvwxyzṭḍṇśṣṅñṃṁḥ])a(?![a-zāīūēō])/g, "$1");
+    }
+
+    // [mark, plain letters]
+    var marks = [["ā", "aa"], ["ī", "ee"], ["ū", "oo"], ["ṁ", "n"], ["ṃ", "n"],
+                 ["ṅ", "n"], ["ñ", "n"], ["ś", "sh"], ["ṣ", "sh"]];
+    for (var i = 0; i < marks.length; i++) {
+      text = text.split(marks[i][0]).join(marks[i][1]);    // replace every mark
+    }
+
+    // Remove any small dots or accents that are left
+    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+
+
+  /* STEP 6: The translate function. It runs when you press ➜ or Enter. */
+  async function translate() {
+    var text = inputBox.value.trim();      // what you typed (spaces at the ends removed)
+    var from = fromSelect.value;
+    var to = toSelect.value;
+
+    // Nothing typed: clear everything
+    if (text === "") {
+      outText.textContent = "";
+      outSound.textContent = "";
+      inSound.textContent = "";
+      meaning.textContent = "";
+      message.textContent = "";
+      return;
+    }
+
+    // Same language on both sides: just show the text again
+    if (from === to) {
+      outText.textContent = text;
+      outSound.textContent = "";
+      inSound.textContent = "";
+      meaning.textContent = "";
+      return;
+    }
+
+    message.textContent = "Translating...";
+    try {
+      text = text.slice(0, 450);           // Google accepts about 450 letters at a time
+      var result = await askGoogle(text, from, to);
+
+      outText.textContent = result.translation;
+
+      // Show the pronunciation only if there is one (English does not need it)
+      if (to === "en" || result.sound === "") { outSound.textContent = ""; }
+      else { outSound.textContent = "→ " + cleanSound(result.sound, to); }
+
+      if (from === "en" || result.typedSound === "") { inSound.textContent = ""; }
+      else { inSound.textContent = "→ " + cleanSound(result.typedSound, from); }
+
+      // The English meaning is only useful when neither side is English
+      meaning.textContent = "";
+      if (from !== "en" && to !== "en") {
+        var english = await askGoogle(text, from, "en");
+        meaning.textContent = "→ Means: " + english.translation;
+      }
+
+      message.textContent = "";
+    } catch (error) {
+      message.textContent = "Could not translate (" + error.message + "). Open this file in Chrome with internet on.";
+    }
+  }
+
+
+  /* STEP 7: Speak out loud, using Google's voice. */
+  function speak(text, language) {
+    if (text === "") { return; }
+    var audio = new Audio("https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" +
+                          language + "&q=" + encodeURIComponent(text.slice(0, 200)));
+    audio.play().catch(function () {
+      message.textContent = "Could not play the sound. Check your internet.";
+    });
+  }
+
+
+  /* STEP 8: The voice ball. Works in Chrome.
+     Tap once to start listening, tap again to stop. */
+  ball.addEventListener("click", function () {
+    var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      message.textContent = "Please use Chrome for the voice option.";
+      return;
+    }
+    if (listener) {                         // already listening, so this tap means "stop"
+      listener.stop();
+      return;
+    }
+
+    listener = new Recognition();
+    listener.lang = fromSelect.value + "-IN";   // example: te-IN
+    listener.interimResults = true;             // show words while you are still speaking
+
+    listener.onstart = function () {
+      ball.classList.add("listening");          // the ball turns red
+      message.textContent = "Listening... tap the ball again to stop.";
+    };
+    listener.onresult = function (event) {      // words were heard
+      var heard = "";
+      for (var i = 0; i < event.results.length; i++) {
+        heard = heard + event.results[i][0].transcript;
+      }
+      inputBox.value = heard;
+    };
+    listener.onerror = function (event) {       // something went wrong
+      if (event.error === "not-allowed") { message.textContent = "Microphone is blocked. Allow it in the address bar."; }
+      else if (event.error === "no-speech") { message.textContent = "I heard nothing. Tap the ball and try again."; }
+      else { message.textContent = "Voice problem: " + event.error; }
+    };
+    listener.onend = function () {              // listening finished
+      ball.classList.remove("listening");
+      listener = null;
+      if (inputBox.value.trim() !== "") { translate(); }
+    };
+
+    listener.start();
+  });
+
+
+  /* STEP 9: Photo. The 📷 button opens the file picker.
+     Then Tesseract reads the text in the picture and we translate it. */
+  document.getElementById("photoButton").addEventListener("click", function () {
+    photoInput.click();
+  });
+
+  photoInput.addEventListener("change", async function () {
+    var file = photoInput.files[0];
+    if (!file) { return; }
+    if (typeof Tesseract === "undefined") {
+      message.textContent = "The photo reader could not load. Check your internet.";
+      return;
+    }
+
+    // Find the photo-reader code for the language chosen on top (example: Telugu = "tel")
+    var readerCode = "eng";
+    for (var i = 0; i < languages.length; i++) {
+      if (languages[i][0] === fromSelect.value) { readerCode = languages[i][2]; }
+    }
+
+    message.textContent = "Reading the photo... the first time can take a minute.";
+    try {
+      var read = await Tesseract.recognize(file, readerCode);
+      var found = read.data.text.trim();
+      if (found === "") {
+        message.textContent = "No text found. Choose the right top language and a clear photo.";
+      } else {
+        inputBox.value = found;
+        translate();
+      }
+    } catch (error) {
+      message.textContent = "Could not read the photo.";
+    }
+    photoInput.value = "";                  // lets you pick the same photo again
+  });
+
+
+  /* STEP 10: Connect every button to its job. */
+  document.getElementById("goButton").addEventListener("click", translate);
+
+  document.getElementById("speakFrom").addEventListener("click", function () {
+    speak(inputBox.value.trim(), fromSelect.value);
+  });
+  document.getElementById("speakTo").addEventListener("click", function () {
+    speak(outText.textContent, toSelect.value);
+  });
+
+  document.getElementById("copyButton").addEventListener("click", function () {
+    if (outText.textContent === "" || !navigator.clipboard) { return; }
+    navigator.clipboard.writeText(outText.textContent);
+    message.textContent = "Copied!";
+  });
+
+  document.getElementById("swapButton").addEventListener("click", function () {
+    var oldFrom = fromSelect.value;         // remember the top language
+    fromSelect.value = toSelect.value;      // top gets the bottom language
+    toSelect.value = oldFrom;               // bottom gets the old top language
+    if (outText.textContent !== "") { inputBox.value = outText.textContent; }   // move the translation up
+    translate();
+  });
+
+  // Press Enter in the box to translate. (Shift + Enter makes a new line.)
+  inputBox.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      translate();
+    }
+  });
+
+  // Translate again when either language is changed
+  fromSelect.addEventListener("change", translate);
+  toSelect.addEventListener("change", translate);
+</script>
+
+</body>
+</html>
